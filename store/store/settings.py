@@ -162,3 +162,4 @@ OTP_LENGTH = 6
 OTP_EXPIRE_SECONDS = 120   # اعتبار کد: ۲ دقیقه
 OTP_RESEND_SECONDS = 60    # فاصله‌ی ارسال مجدد
 OTP_MAX_ATTEMPTS = 5       # حداکثر تلاش اشتباه
+

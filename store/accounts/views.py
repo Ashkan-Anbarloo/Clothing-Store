@@ -1,6 +1,6 @@
 from django.conf import settings
 from rest_framework import status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny , IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from .models import User
 from .otp import OTPError, SMSSendError, send_otp
 from .serializers import SendOTPSerializer, UserSerializer, VerifyOTPSerializer
-
+from .serializers import LogoutSerializer
 
 class SendOTPView(APIView):
     permission_classes = [AllowAny]
@@ -66,3 +66,12 @@ class VerifyOTPView(APIView):
             "created": created,
         })
 
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(status=status.HTTP_204_NO_CONTENT)

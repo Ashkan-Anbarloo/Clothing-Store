@@ -3,6 +3,7 @@ from django.conf import settings
 from .models import User, phone_validator
 from .otp import OTPError, verify_otp
 from .utils import normalize_phone
+from rest_framework_simplejwt.tokens import RefreshToken, TokenError
 
 
 class PhoneMixin:
@@ -63,3 +64,14 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ("id", "phone", "first_name", "last_name")
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField()
+
+    def save(self, **kwargs):
+        try:
+            RefreshToken(self.validated_data["refresh"]).blacklist()
+        except TokenError:
+            pass  # توکن نامعتبر یا قبلاً باطل شده؛ نتیجه برای کاربر یکی است
+
