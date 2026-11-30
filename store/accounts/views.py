@@ -5,15 +5,19 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.db import IntegrityError, transaction
-
+from rest_framework import generics
 from .models import User
 from .otp import OTPError, SMSSendError, send_otp
 from .serializers import SendOTPSerializer, UserSerializer, VerifyOTPSerializer
 from .serializers import LogoutSerializer
+from .throttles import OTPSendThrottle, OTPVerifyThrottle
+
 
 class SendOTPView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [OTPSendThrottle]
+
 
     def post(self, request):
         s = SendOTPSerializer(data=request.data)
@@ -37,6 +41,7 @@ class SendOTPView(APIView):
 class VerifyOTPView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [OTPVerifyThrottle]
 
     def post(self, request):
         s = VerifyOTPSerializer(data=request.data)
@@ -75,3 +80,12 @@ class LogoutView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+
+class MeView(generics.RetrieveUpdateAPIView):
+    permission_classes = [IsAuthenticated]
+    serializer_class = UserSerializer
+
+    def get_object(self):
+        return self.request.user

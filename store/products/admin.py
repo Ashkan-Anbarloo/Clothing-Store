@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Category, Color, Product, ProductImage, ProductVariant, Size
+from .models import Category, Color, Product, ProductImage, ProductVariant, Size , Review
 
 
 class VariantInline(admin.TabularInline):
@@ -41,3 +41,10 @@ class ProductAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
     readonly_fields = ("created_at", "updated_at")
     inlines = [VariantInline, ImageInline]
+
+
+@admin.register(Review)
+class ReviewAdmin(admin.ModelAdmin):
+    list_display = ("product", "user", "rating", "created_at")
+    list_filter = ("rating",)
+    search_fields = ("product__name", "user__phone")

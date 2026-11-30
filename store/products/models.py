@@ -1,7 +1,14 @@
-from django.core.validators import MaxValueValidator
+from django.core.validators import MaxValueValidator , RegexValidator , MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.core.exceptions import ValidationError
+from django.conf import settings
 
+
+hex_validator = RegexValidator(
+    regex=r"^#[0-9A-Fa-f]{6}$",
+    message="کد رنگ باید مثل #000000 باشد.",
+)
 
 class Category(models.Model):
     name = models.CharField("نام", max_length=100)
@@ -23,7 +30,10 @@ class Category(models.Model):
 
 class Color(models.Model):
     name = models.CharField("نام", max_length=50, unique=True)
-    hex_code = models.CharField("کد رنگ", max_length=7, help_text="مثال: #000000")
+    hex_code = models.CharField(
+        "کد رنگ", max_length=7, validators=[hex_validator],
+        help_text="مثال: #000000",
+    )
 
     class Meta:
         verbose_name = "رنگ"
@@ -68,6 +78,7 @@ class Product(models.Model):
         ordering = ("-created_at",)
         indexes = [
             models.Index(fields=["category", "is_active"]),
+            models.Index(fields=["is_active", "price"], name="product_active_price_idx"),
         ]
         constraints = [
             models.CheckConstraint(
@@ -102,6 +113,9 @@ class ProductVariant(models.Model):
     class Meta:
         verbose_name = "تنوع محصول"
         verbose_name_plural = "تنوع‌های محصول"
+        indexes = [
+            models.Index(fields=["product", "stock"], name="variant_product_stock_idx"),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["product", "color", "size"],
@@ -145,3 +159,41 @@ class ProductImage(models.Model):
 
     def __str__(self):
         return f"تصویر {self.product}"
+    
+    def clean(self):
+        super().clean()
+        if self.color and self.product_id:
+            has_color = self.product.variants.filter(color=self.color).exists()
+            if not has_color:
+                raise ValidationError(
+                    {"color": "این رنگ در تنوع‌های این محصول وجود ندارد."}
+                )
+
+
+class Review(models.Model):
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="reviews",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reviews",
+    )
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+    )
+    comment = models.TextField(max_length=1000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["product", "user"],
+                name="unique_review_per_user_product",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} - {self.product} ({self.rating})"
+
+

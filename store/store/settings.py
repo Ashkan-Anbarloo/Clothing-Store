@@ -146,6 +146,11 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
+    "DEFAULT_THROTTLE_RATES": {
+        "otp_send": "5/hour",
+        "otp_verify": "20/hour",
+    },
+
 }
 
 SIMPLE_JWT = {

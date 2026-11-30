@@ -64,6 +64,7 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ("id", "phone", "first_name", "last_name")
+        read_only_fields = ("id", "phone")
 
 
 class LogoutSerializer(serializers.Serializer):
