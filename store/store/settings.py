@@ -144,7 +144,8 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        # "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "accounts.cookies.CookieJWTAuthentication",
     ),
     "DEFAULT_THROTTLE_RATES": {
         "otp_send": "5/hour",
@@ -168,3 +169,13 @@ OTP_EXPIRE_SECONDS = 120   # اعتبار کد: ۲ دقیقه
 OTP_RESEND_SECONDS = 60    # فاصله‌ی ارسال مجدد
 OTP_MAX_ATTEMPTS = 5       # حداکثر تلاش اشتباه
 
+
+
+# تنظیمات کوکی توکن‌ها
+AUTH_COOKIE_ACCESS_NAME = "access_token"
+AUTH_COOKIE_REFRESH_NAME = "refresh_token"
+AUTH_COOKIE_SECURE = not DEBUG  # در توسعه False، در production حتماً True
+AUTH_COOKIE_SAMESITE = "Lax"
+
+# اجازه ارسال کوکی از فرانت (localhost:3000) به بک‌اند
+CORS_ALLOW_CREDENTIALS = True

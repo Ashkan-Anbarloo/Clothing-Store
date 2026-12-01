@@ -1,15 +1,23 @@
 from django.conf import settings
-from rest_framework import status
-from rest_framework.permissions import AllowAny , IsAuthenticated
+from django.db import IntegrityError, transaction
+from rest_framework import generics, status
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
-from django.db import IntegrityError, transaction
-from rest_framework import generics
+from rest_framework_simplejwt.views import TokenRefreshView
+
+from .cookies import clear_auth_cookies, set_auth_cookies
 from .models import User
 from .otp import OTPError, SMSSendError, send_otp
-from .serializers import SendOTPSerializer, UserSerializer, VerifyOTPSerializer
-from .serializers import LogoutSerializer
+from .serializers import (
+    CookieTokenRefreshSerializer,
+    LogoutSerializer,
+    SendOTPSerializer,
+    UserSerializer,
+    VerifyOTPSerializer,
+)
 from .throttles import OTPSendThrottle, OTPVerifyThrottle
 
 
@@ -17,7 +25,6 @@ class SendOTPView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     throttle_classes = [OTPSendThrottle]
-
 
     def post(self, request):
         s = SendOTPSerializer(data=request.data)
@@ -64,23 +71,53 @@ class VerifyOTPView(APIView):
                 created = False
 
         refresh = RefreshToken.for_user(user)
-        return Response({
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
+        response = Response({
             "user": UserSerializer(user).data,
             "created": created,
         })
+        set_auth_cookies(response, str(refresh.access_token), str(refresh))
+        return response
+
+
+class CookieTokenRefreshView(TokenRefreshView):
+    """refresh را از کوکی می‌خواند و کوکی‌های جدید را ست می‌کند."""
+
+    authentication_classes = []
+    serializer_class = CookieTokenRefreshSerializer
+
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except TokenError as e:
+            raise InvalidToken(e.args[0])
+
+        tokens = serializer.validated_data
+        response = Response({"detail": "توکن تمدید شد."})
+        set_auth_cookies(
+            response,
+            tokens["access"],
+            tokens.get("refresh") or request.COOKIES.get(settings.AUTH_COOKIE_REFRESH_NAME),
+        )
+        return response
 
 
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    # بدون احراز هویت: حتی اگر access منقضی شده باشد، کاربر می‌تواند خارج شود
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
-        serializer = LogoutSerializer(data=request.data)
+        refresh = request.data.get("refresh") or request.COOKIES.get(
+            settings.AUTH_COOKIE_REFRESH_NAME
+        )
+        serializer = LogoutSerializer(data={"refresh": refresh})
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response(status=status.HTTP_204_NO_CONTENT)
 
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        clear_auth_cookies(response)
+        return response
 
 
 class MeView(generics.RetrieveUpdateAPIView):
