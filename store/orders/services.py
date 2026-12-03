@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from datetime import timedelta
 
@@ -9,10 +10,10 @@ from products.models import ProductVariant
 
 from .models import Order, OrderItem
 
-PAYMENT_TIMEOUT_MINUTES = 30
-
-import logging
 logger = logging.getLogger(__name__)
+
+PAYMENT_TIMEOUT_MINUTES = 30
+MAX_QUANTITY_PER_ITEM = 10
 
 
 class OrderError(Exception):
@@ -34,6 +35,12 @@ def create_order(user, items, shipping):
         merged[variant_id] += qty
     if not merged:
         raise OrderError("سبد سفارش خالی است.")
+
+    for qty in merged.values():
+        if qty > MAX_QUANTITY_PER_ITEM:
+            raise OrderError(
+                f"حداکثر تعداد هر کالا {MAX_QUANTITY_PER_ITEM} عدد است."
+            )
 
     # مرتب‌سازی ثابت برای جلوگیری از بن‌بست (deadlock)
     variant_ids = sorted(merged)
@@ -89,17 +96,63 @@ def create_order(user, items, shipping):
     return order
 
 
-@transaction.atomic
-def expire_order(order_id):
-    """سفارش پرداخت‌نشده را منقضی و موجودی را برمی‌گرداند."""
-    order = Order.objects.select_for_update().get(pk=order_id)
-    if order.status != Order.Status.PENDING:
-        return False  # قبلاً پرداخت یا منقضی شده
-
+def _restore_stock(order):
+    """موجودی آیتم‌های سفارش را به انبار برمی‌گرداند."""
     for item in order.items.all():
         ProductVariant.objects.filter(pk=item.variant_id).update(
             stock=F("stock") + item.quantity
         )
+
+
+@transaction.atomic
+def cancel_order(order_id, user):
+    """لغو سفارش توسط خود کاربر؛ فقط در وضعیت «در انتظار پرداخت»."""
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id, user=user)
+    except Order.DoesNotExist:
+        raise OrderError("سفارش پیدا نشد.")
+
+    if order.status != Order.Status.PENDING:
+        raise OrderError("فقط سفارش در انتظار پرداخت قابل لغو است.")
+
+    _restore_stock(order)
+    order.status = Order.Status.CANCELLED
+    order.save(update_fields=["status", "updated_at"])
+    return order
+
+
+
+@transaction.atomic
+def admin_cancel_order(order_id):
+    """لغو توسط مدیر: pending یا paid. موجودی برمی‌گردد."""
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id)
+    except Order.DoesNotExist:
+        return False
+
+    if order.status not in (Order.Status.PENDING, Order.Status.PAID):
+        return False
+
+    _restore_stock(order)
+    order.status = Order.Status.CANCELLED
+    order.save(update_fields=["status", "updated_at"])
+    return True
+
+
+
+@transaction.atomic
+def expire_order(order_id):
+    """سفارش پرداخت‌نشده را منقضی و موجودی را برمی‌گرداند."""
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id)
+    except Order.DoesNotExist:
+        return False
+
+    # دوباره داخل قفل چک می‌کنیم (ممکن است در این فاصله پرداخت یا لغو شده باشد)
+    if order.status != Order.Status.PENDING or order.expires_at > timezone.now():
+        return False
+
+    _restore_stock(order)
     order.status = Order.Status.EXPIRED
     order.save(update_fields=["status", "updated_at"])
     return True
@@ -108,9 +161,17 @@ def expire_order(order_id):
 @transaction.atomic
 def mark_as_paid(order_id):
     """بعد از تأیید پرداخت صدا زده می‌شود (در مرحله‌ی درگاه)."""
-    order = Order.objects.select_for_update().get(pk=order_id)
+    try:
+        order = Order.objects.select_for_update().get(pk=order_id)
+    except Order.DoesNotExist:
+        return False
+
     if order.status != Order.Status.PENDING:
         return False
+    # مهلت گذشته: موجودی ممکن است به انبار برگشته باشد
+    if order.expires_at <= timezone.now():
+        return False
+
     order.status = Order.Status.PAID
     order.paid_at = timezone.now()
     order.save(update_fields=["status", "paid_at", "updated_at"])

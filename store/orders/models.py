@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
+from django.db.models import Q
 
 
 class Order(models.Model):
@@ -10,6 +11,7 @@ class Order(models.Model):
         PROCESSING = "processing", "در حال آماده‌سازی"
         SHIPPED = "shipped", "ارسال شده"
         DELIVERED = "delivered", "تحویل شده"
+        CANCELLED = "cancelled", "لغو شده"
         EXPIRED = "expired", "منقضی شده (پرداخت نشد)"
 
     user = models.ForeignKey(
@@ -58,8 +60,8 @@ class Order(models.Model):
         verbose_name_plural = "سفارش‌ها"
         ordering = ("-created_at",)
         indexes = [
-            models.Index(fields=("status", "expires_at")),
-            models.Index(fields=("user", "-created_at")),
+            models.Index(fields=("status", "expires_at"), name="order_status_expires_idx"),
+            models.Index(fields=("user", "-created_at"), name="order_user_created_idx"),
         ]
 
     def __str__(self):
@@ -96,11 +98,17 @@ class OrderItem(models.Model):
             models.UniqueConstraint(
                 fields=("order", "variant"), name="unique_variant_per_order"
             ),
+            models.CheckConstraint(
+                condition=Q(quantity__gte=1), name="orderitem_quantity_gte_1"
+            ),
+            models.CheckConstraint(
+                condition=Q(discount_percent__lte=100), name="orderitem_discount_lte_100"
+            ),
         ]
 
     def __str__(self):
         return f"{self.product_name} × {self.quantity}"
 
     @property
-    def total_price(self):
+    def line_total(self):
         return self.unit_price * self.quantity
