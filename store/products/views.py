@@ -106,7 +106,7 @@ class ProductDetailView(generics.RetrieveAPIView):
             )
         )
 
-
+# ثبت نظر
 class ProductReviewListCreateView(generics.ListCreateAPIView):
     serializer_class = ReviewSerializer
 
@@ -126,6 +126,7 @@ class ProductReviewListCreateView(generics.ListCreateAPIView):
         if Review.objects.filter(product=product, user=self.request.user).exists():
             raise ValidationError({"detail": "شما قبلاً برای این محصول نظر ثبت کرده‌اید."})
         serializer.save(product=product, user=self.request.user)
+
 
 
 class ReviewDetailView(generics.RetrieveUpdateDestroyAPIView):
